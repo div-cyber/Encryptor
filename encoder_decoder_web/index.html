@@ -7,7 +7,6 @@
     <title>Advanced Encoder & Decoder</title>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
 </head>
 
 <body>
@@ -92,21 +91,21 @@
             <div class="footer-section">
                 <h3><i class="fas fa-shield-alt"></i> About This App</h3>
                 <p>Advanced Encoder & Decoder is a secure text transformation tool that uses a unique algorithm to
-                    encode and decode your messages. Built with Flask and WebSocket technology for real-time processing.
+                    encode and decode your messages. Built with Flask and REST API technology for seamless processing.
                 </p>
             </div>
             <div class="footer-section">
                 <h3><i class="fas fa-features"></i> Features</h3>
                 <ul>
-                    <li><i class="fas fa-check"></i> Real-time encoding/decoding</li>
-                    <li><i class="fas fa-check"></i> WebSocket communication</li>
+                    <li><i class="fas fa-check"></i> Fast encoding/decoding</li>
+                    <li><i class="fas fa-check"></i> REST API communication</li>
                     <li><i class="fas fa-check"></i> Secure text transformation</li>
                     <li><i class="fas fa-check"></i> Modern, responsive UI</li>
                 </ul>
             </div>
             <div class="footer-section">
                 <h3><i class="fas fa-code"></i> Technology</h3>
-                <p>Powered by Flask, Flask-SocketIO, and modern web technologies for a seamless user experience.</p>
+                <p>Powered by Flask, REST API, and modern web technologies for a seamless user experience.</p>
             </div>
         </div>
         <div class="footer-bottom">
@@ -118,9 +117,6 @@
     <div class="toast" id="toast"></div>
 
     <script>
-        // Connect to WebSocket server
-        const socket = io();
-
         // Get DOM elements
         const textInput = document.getElementById('textInput');
         const encodeBtn = document.getElementById('encodeBtn');
@@ -134,21 +130,13 @@
         const connectionStatus = document.getElementById('connectionStatus');
         const toast = document.getElementById('toast');
 
+        // Set connection status to ready (REST API doesn't need persistent connection)
+        connectionStatus.innerHTML = '<i class="fas fa-circle connected"></i><span>Ready</span>';
+        connectionStatus.classList.add('connected');
+
         // Character counter
         textInput.addEventListener('input', function () {
             charCount.textContent = this.value.length;
-        });
-
-        // Connection status
-        socket.on('connect', function () {
-            connectionStatus.innerHTML = '<i class="fas fa-circle connected"></i><span>Connected</span>';
-            connectionStatus.classList.add('connected');
-        });
-
-        socket.on('disconnect', function () {
-            connectionStatus.innerHTML = '<i class="fas fa-circle"></i><span>Disconnected</span>';
-            connectionStatus.classList.remove('connected');
-            showToast('Connection lost. Reconnecting...', 'warning');
         });
 
         // Show loading state
@@ -175,8 +163,31 @@
             }, 3000);
         }
 
+        // API call function
+        async function callAPI(endpoint, text) {
+            try {
+                const response = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ text: text })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                return data;
+            } catch (error) {
+                console.error('API Error:', error);
+                throw error;
+            }
+        }
+
         // Handle encode button click
-        encodeBtn.addEventListener('click', function () {
+        encodeBtn.addEventListener('click', async function () {
             const text = textInput.value.trim();
             if (!text) {
                 showToast('Please enter some text to encode', 'error');
@@ -184,11 +195,21 @@
                 return;
             }
             showLoading();
-            socket.emit('encode', { text: text });
+            try {
+                const data = await callAPI('/api/encode', text);
+                hideLoading();
+                resultText.textContent = data.result;
+                output.style.display = 'block';
+                output.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                showToast('Encoded successfully!', 'success');
+            } catch (error) {
+                hideLoading();
+                showToast('Failed to encode. Please try again.', 'error');
+            }
         });
 
         // Handle decode button click
-        decodeBtn.addEventListener('click', function () {
+        decodeBtn.addEventListener('click', async function () {
             const text = textInput.value.trim();
             if (!text) {
                 showToast('Please enter some text to decode', 'error');
@@ -196,7 +217,17 @@
                 return;
             }
             showLoading();
-            socket.emit('decode', { text: text });
+            try {
+                const data = await callAPI('/api/decode', text);
+                hideLoading();
+                resultText.textContent = data.result;
+                output.style.display = 'block';
+                output.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                showToast('Decoded successfully!', 'success');
+            } catch (error) {
+                hideLoading();
+                showToast('Failed to decode. Please try again.', 'error');
+            }
         });
 
         // Handle clear button click
@@ -222,20 +253,6 @@
             });
         });
 
-        // Handle result from server
-        socket.on('result', function (data) {
-            hideLoading();
-            resultText.textContent = data.result;
-            output.style.display = 'block';
-            output.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            showToast('Processed successfully!', 'success');
-        });
-
-        // Handle errors
-        socket.on('error', function (data) {
-            hideLoading();
-            showToast(data.message || 'An error occurred', 'error');
-        });
 
         // Enter key to submit (Ctrl+Enter)
         textInput.addEventListener('keydown', function (e) {
